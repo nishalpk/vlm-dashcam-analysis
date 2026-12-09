@@ -183,7 +183,7 @@ def get_singletons():
                 from ultralytics.utils.downloads import attempt_download_asset
 
                 attempt_download_asset(weights_path)
-        _detector = DashcamDetector(model_name=str(weights_path))
+        _detector = DashcamDetector(model_name=str(weights_path), device="cpu")
     if _pdf_exporter is None:
         _pdf_exporter = PDFExporter()
     return _detector, _pdf_exporter
@@ -1602,7 +1602,7 @@ label > span, .label-wrap span {
 """
 
 
-def build_ui():
+def build_ui(zerogpu_handler=None):
     _proj_root = Path(__file__).resolve().parents[2]
     nexar_clip_catalog = _load_nexar_clip_catalog(_proj_root)
     nexar_clips_by_path = {clip["path"]: clip for clip in nexar_clip_catalog}
@@ -1624,6 +1624,19 @@ def build_ui():
     """
 
     with gr.Blocks(title="🚗 Local AI Dashcam Incident Explainer") as demo:
+        if zerogpu_handler is not None:
+            # ZeroGPU validates registered Gradio callbacks at startup. This hidden,
+            # non-public callback is never called, so normal analysis stays CPU-only.
+            zerogpu_button = gr.Button(visible=False)
+            zerogpu_status = gr.Textbox(visible=False)
+            zerogpu_button.click(
+                fn=zerogpu_handler,
+                inputs=[],
+                outputs=[zerogpu_status],
+                api_name=False,
+                show_progress="hidden",
+            )
+
         with gr.Tabs(elem_id="top-tabs"):
             with gr.Tab("Overview"):
                 # ── Hero ─────────────────────────────────────────────────
@@ -1633,15 +1646,15 @@ def build_ui():
                     <div class="hero-kicker">Local incident detection | Gemini model default</div>
                     <div class="hero-title">Local AI Dashcam Incident Explainer</div>
                     <div class="hero-sub">
-                      Insurance-grade incident analysis with on-device vision and language models.
+                      Incident detection runs on-device; Gemini provides structured analysis and reports by default.
                       Upload footage and receive structured JSON, a narrative report, and a PDF package.
                     </div>
                     <div class="hero-chips">
                       <span class="chip">YOLO11 detection</span>
                       <span class="chip">SORT tracking</span>
                       <span class="chip">Optical flow</span>
-                      <span class="chip">MiniCPM-V VLM</span>
-                      <span class="chip">Mistral report</span>
+                      <span class="chip">Gemini API default</span>
+                      <span class="chip">Ollama models optional</span>
                       <span class="chip">5s incident context</span>
                     </div>
                   </div>
