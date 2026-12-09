@@ -40,8 +40,8 @@ if __name__ == "__main__":
         show_error=True,
         css=CSS,
         theme=gr.themes.Base(
-            primary_hue=gr.themes.colors.green,
-            neutral_hue=gr.themes.colors.slate,
-            font=gr.themes.GoogleFont("Space Grotesk"),
+            primary_hue=gr.themes.colors.gray,
+            secondary_hue=gr.themes.colors.gray,
+            neutral_hue=gr.themes.colors.gray,
         ),
     )

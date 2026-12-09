@@ -7,6 +7,11 @@ outputs/*
 
 nexar/
 backup/
+!backup/
+backup/*
+!backup/phase4/
+backup/phase4/*
+!backup/phase4/app_ui_before_minimal_demo_20261209.py
 outputs/
 
 
