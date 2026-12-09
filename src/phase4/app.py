@@ -40,6 +40,7 @@ from src.phase2.detector import DashcamDetector
 from src.phase2.incident_extractor import IncidentExtractor
 from src.phase3.keyframe_sampler import sample_keyframes
 from src.phase3.vlm_narrator import VLMNarrator
+from src.phase3.gating import gate_three_passes
 from src.phase3.report_generator import ReportGenerator
 from src.phase3.gemini_api import (
     DEFAULT_MODEL,
@@ -61,6 +62,8 @@ LOCAL_VLM_CHOICES = [
     ("LLaVA (Ollama, local)", "llava"),
     ("BakLLaVA (Ollama, local)", "bakllava"),
 ]
+MINICPM_VLM_MODEL = "openbmb/MiniCPM-V-2_6"
+MINICPM_VLM_CHOICE = ("MiniCPM-V 2.6 (HuggingFace ZeroGPU)", MINICPM_VLM_MODEL)
 LOCAL_LLM_CHOICES = [
     ("Mistral (Ollama, local)", "mistral"),
     ("Llama 3 (Ollama, local)", "llama3"),
@@ -145,7 +148,7 @@ def refresh_gemini_models(
     """Refresh both model dropdowns from the key-scoped Gemini models.list API."""
     try:
         gemini_choices, flash_lite_available = _gemini_choices(api_key)
-        vlm_choices = LOCAL_VLM_CHOICES + gemini_choices
+        vlm_choices = LOCAL_VLM_CHOICES + [MINICPM_VLM_CHOICE] + gemini_choices
         llm_choices = LOCAL_LLM_CHOICES + gemini_choices
         vlm_values = {value for _, value in vlm_choices}
         llm_values = {value for _, value in llm_choices}
@@ -162,7 +165,10 @@ def refresh_gemini_models(
     except Exception as exc:
         fallback = [("Gemini 3.5 Flash-Lite (Google Gemini API)", DEFAULT_MODEL)]
         return (
-            gr.Dropdown(choices=LOCAL_VLM_CHOICES + fallback, value=vlm_current or "minicpm-v"),
+            gr.Dropdown(
+                choices=LOCAL_VLM_CHOICES + [MINICPM_VLM_CHOICE] + fallback,
+                value=vlm_current or "minicpm-v",
+            ),
             gr.Dropdown(choices=LOCAL_LLM_CHOICES + fallback, value=llm_current or "mistral"),
             f"Gemini model list failed: {exc}",
         )
@@ -194,6 +200,8 @@ def process_video(
     llm_model: str,
     skip_detection: bool,
     gemini_api_key: str | None = None,
+    enable_3call_gating: bool = False,
+    minicpm_runner=None,
     progress=gr.Progress(track_tqdm=True),
 ):
     """
@@ -208,6 +216,14 @@ def process_video(
         str(model or "").startswith("gemini-")
         for model in (vlm_model, llm_model)
     )
+    uses_minicpm_gpu = vlm_model == MINICPM_VLM_MODEL
+    if uses_minicpm_gpu and minicpm_runner is None:
+        yield (
+            "MiniCPM-V 2.6 needs the Hugging Face Spaces ZeroGPU runner. "
+            "Run this app in a Space with ZeroGPU enabled."
+        ), [], "{}", "", None, None
+        return
+
     api_key = resolve_api_key(gemini_api_key) if uses_gemini else None
     if uses_gemini and not api_key:
         yield (
@@ -217,7 +233,9 @@ def process_video(
         return
 
     uses_ollama = any(
-        model and not str(model).startswith("gemini-")
+        model
+        and not str(model).startswith("gemini-")
+        and model != MINICPM_VLM_MODEL
         for model in (vlm_model, llm_model)
     )
     if uses_ollama:
@@ -326,9 +344,36 @@ def process_video(
         log(f"  🤖 Step 3/4: VLM narration ({vlm_model})...")
         yield "\n".join(log_lines), gallery_rgb, "{}", "", None, current_clip
 
-        narrator = VLMNarrator(model=vlm_model, api_key=api_key)
         t0 = time.time()
-        incident_json = narrator.narrate(annotated_frames)
+        if enable_3call_gating:
+            temperatures = [0.0, 0.3, 0.6]
+            if uses_minicpm_gpu:
+                try:
+                    # One decorated invocation contains all three MiniCPM passes.
+                    passes = minicpm_runner(annotated_frames, temperatures)
+                except Exception as exc:
+                    log(f"  ⚠ MiniCPM ZeroGPU inference failed: {exc}")
+                    yield "\n".join(log_lines), gallery_rgb, "{}", "", None, current_clip
+                    return
+            else:
+                narrator = VLMNarrator(model=vlm_model, api_key=api_key)
+                passes = [
+                    narrator.narrate(annotated_frames, temperature=temperature)
+                    for temperature in temperatures
+                ]
+            incident_json = gate_three_passes(*passes)
+        elif uses_minicpm_gpu:
+            try:
+                single_pass = minicpm_runner(annotated_frames, [0.1])
+                incident_json = single_pass[0]
+            except Exception as exc:
+                log(f"  ⚠ MiniCPM ZeroGPU inference failed: {exc}")
+                yield "\n".join(log_lines), gallery_rgb, "{}", "", None, current_clip
+                return
+        else:
+            narrator = VLMNarrator(model=vlm_model, api_key=api_key)
+            # Leave the existing single-pass backend path unchanged by default.
+            incident_json = narrator.narrate(annotated_frames)
         t1 = time.time()
 
         incident_json.update({
@@ -433,7 +478,7 @@ body, .gradio-container {
 """
 
 
-def build_ui(zerogpu_handler=None):
+def build_ui(zerogpu_handler=None, minicpm_runner=None):
     project_root = Path(__file__).resolve().parents[2]
     nexar_clip_catalog = _load_nexar_clip_catalog(project_root)
     nexar_clips_by_path = {clip["path"]: clip for clip in nexar_clip_catalog}
@@ -475,7 +520,7 @@ def build_ui(zerogpu_handler=None):
                 gr.Examples(
                     examples=[
                         [str(project_root / "nexar" / "clips" / "00329.mp4")],
-                        [str(project_root / "nexar" / "clips" / "00141.mp4")],
+                        [str(project_root / "nexar" / "clips" / "00095.mp4")],
                     ],
                     inputs=video_input,
                     label="Sample Nexar clips (click to load)",
@@ -493,7 +538,7 @@ def build_ui(zerogpu_handler=None):
                 with gr.Accordion("Advanced settings", open=False):
                     vlm_model = gr.Dropdown(
                         label="Vision model (VLM)",
-                        choices=LOCAL_VLM_CHOICES + [
+                        choices=LOCAL_VLM_CHOICES + [MINICPM_VLM_CHOICE] + [
                             ("Gemini 3.5 Flash-Lite (Google Gemini API)", DEFAULT_MODEL)
                         ],
                         value=DEFAULT_MODEL,
@@ -527,6 +572,10 @@ def build_ui(zerogpu_handler=None):
                     )
                     clear_cache_button = gr.Button("Clear cached model responses")
                     cache_status = gr.Markdown()
+                    enable_3call_gating = gr.Checkbox(
+                        value=False,
+                        label="Enable 3-Call Gating (2/3 Majority Vote Anti-Hallucination)",
+                    )
                     skip_det = gr.Checkbox(
                         label="Skip incident detection and process the full video",
                         value=False,
@@ -572,9 +621,39 @@ def build_ui(zerogpu_handler=None):
                     interactive=False,
                 )
 
+        def run_analysis_from_ui(
+            video_file,
+            keyframe_count,
+            vision_model,
+            report_model,
+            skip_detection,
+            api_key,
+            enable_gating,
+            progress=gr.Progress(track_tqdm=True),
+        ):
+            yield from process_video(
+                video_file,
+                keyframe_count,
+                vision_model,
+                report_model,
+                skip_detection,
+                gemini_api_key=api_key,
+                enable_3call_gating=enable_gating,
+                minicpm_runner=minicpm_runner,
+                progress=progress,
+            )
+
         submit_btn.click(
-            fn=process_video,
-            inputs=[video_input, n_keyframes, vlm_model, llm_model, skip_det, gemini_api_key],
+            fn=run_analysis_from_ui,
+            inputs=[
+                video_input,
+                n_keyframes,
+                vlm_model,
+                llm_model,
+                skip_det,
+                gemini_api_key,
+                enable_3call_gating,
+            ],
             outputs=[log_box, gallery, json_output, prose_output, pdf_download, incident_clip],
             show_progress="full",
         )

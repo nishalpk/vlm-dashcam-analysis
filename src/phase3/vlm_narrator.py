@@ -180,6 +180,7 @@ class VLMNarrator:
     def narrate(
         self,
         frames: list[np.ndarray | str],  # numpy BGR frames OR image paths
+        temperature: float | None = None,
     ) -> dict:
         """
         Run VLM narration on a list of keyframes.
@@ -200,6 +201,7 @@ class VLMNarrator:
 
         prompts = [SYSTEM_PROMPT, FALLBACK_PROMPT]
         last_error: str | None = None
+        sample_temperature = 0.1 if temperature is None else float(temperature)
 
         for attempt, prompt in enumerate(prompts[:self.max_retries]):
             print(f"[VLM] Attempt {attempt + 1} with {len(frames_b64)} frames...")
@@ -226,14 +228,14 @@ class VLMNarrator:
                         system_prompt=prompt,
                         user_text=user_text,
                         images_b64=frames_b64,
-                        temperature=0.1,
+                        temperature=sample_temperature,
                         max_output_tokens=800,
                         json_output=True,
                         api_key=self.api_key,
                     )
                 else:
                     messages = self._build_messages(frames_b64, prompt)
-                    options = {"temperature": 0.1, "num_predict": 800}
+                    options = {"temperature": sample_temperature, "num_predict": 800}
 
                     def request_model() -> str:
                         response = ollama.chat(
