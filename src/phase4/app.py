@@ -1624,19 +1624,6 @@ def build_ui(zerogpu_handler=None):
     """
 
     with gr.Blocks(title="🚗 Local AI Dashcam Incident Explainer") as demo:
-        if zerogpu_handler is not None:
-            # ZeroGPU validates registered Gradio callbacks at startup. This hidden,
-            # non-public callback is never called, so normal analysis stays CPU-only.
-            zerogpu_button = gr.Button(visible=False)
-            zerogpu_status = gr.Textbox(visible=False)
-            zerogpu_button.click(
-                fn=zerogpu_handler,
-                inputs=[],
-                outputs=[zerogpu_status],
-                api_name=False,
-                show_progress="hidden",
-            )
-
         with gr.Tabs(elem_id="top-tabs"):
             with gr.Tab("Overview"):
                 # ── Hero ─────────────────────────────────────────────────
@@ -2425,6 +2412,16 @@ def build_ui(zerogpu_handler=None):
                             gemini_model_status = gr.Markdown(
                                 "Choose **Refresh Gemini model list** to call Google's key-scoped `models.list` API."
                             )
+                            if zerogpu_handler is not None:
+                                gpu_runtime_button = gr.Button("Check GPU runtime")
+                                gpu_runtime_status = gr.Markdown()
+                                gpu_runtime_button.click(
+                                    fn=zerogpu_handler,
+                                    inputs=[],
+                                    outputs=[gpu_runtime_status],
+                                    api_name=False,
+                                    show_progress="hidden",
+                                )
                             gr.Markdown(
                                 "Identical model requests reuse saved responses from `outputs/model_cache`. "
                                 "The cache stores answers and request fingerprints, not input images or videos."

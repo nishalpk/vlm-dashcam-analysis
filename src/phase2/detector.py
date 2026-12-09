@@ -69,27 +69,16 @@ class DashcamDetector:
         print(f"[Detector] Loading YOLO model: {model_name}")
         self.model = YOLO(model_name)
         self.conf = confidence_threshold
-        # Auto-detect device: MPS (Apple Silicon) → CUDA → CPU
-        if device is None:
-            try:
-                import torch
-                if torch.backends.mps.is_available():
-                    device = "mps"
-                elif torch.cuda.is_available():
-                    device = "cuda"
-                else:
-                    device = "cpu"
-            except ImportError:
-                device = "cpu"
-        self.device = device
+        # Keep all local detector inference on CPU, including ZeroGPU Spaces.
+        self.device = "cpu"
         print(f"[Detector] Using device: {self.device}")
 
     def detect_frame(self, frame: np.ndarray, frame_idx: int = 0) -> list[Detection]:
         """Run YOLO on a single frame; return filtered detections."""
-        results = self.model(
+        results = self.model.predict(
             frame,
             conf=self.conf,
-            device=self.device,
+            device="cpu",
             verbose=False,
         )
         detections: list[Detection] = []

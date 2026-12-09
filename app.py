@@ -1,30 +1,35 @@
 """Hugging Face Spaces entry point for the Dashcam Incident Explainer."""
 
-from __future__ import annotations
-
-import os
-
+# ZeroGPU must install its CUDA shim before Gradio, PyTorch, Ultralytics, or app imports.
 try:
-    # Import this before Ultralytics/PyTorch so ZeroGPU can install its CUDA shim.
     import spaces
 except ImportError:
     spaces = None
+
+_SPACES_GPU = getattr(spaces, "GPU", None) if spaces is not None else None
+
+import os
 
 import gradio as gr
 
 from src.phase4.app import CSS, build_ui
 
 
-if spaces is not None:
-    @spaces.GPU(duration=1)
-    def _zerogpu_registration_handler():
-        """Never-invoked registration callback for CPU-only ZeroGPU Spaces."""
-        return "ZeroGPU callback registered; this app does not request GPU work."
+if _SPACES_GPU is not None:
+    @_SPACES_GPU(duration=5)
+    def check_gpu_runtime():
+        """Check CUDA only inside a ZeroGPU allocation; normal analysis stays on CPU."""
+        try:
+            import torch
+
+            return f"CUDA available inside this ZeroGPU call: {torch.cuda.is_available()}"
+        except Exception as exc:
+            return f"GPU runtime check failed: {exc}"
 else:
-    _zerogpu_registration_handler = None
+    check_gpu_runtime = None
 
 
-demo = build_ui(zerogpu_handler=_zerogpu_registration_handler)
+demo = build_ui(zerogpu_handler=check_gpu_runtime)
 
 
 if __name__ == "__main__":

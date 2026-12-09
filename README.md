@@ -274,7 +274,7 @@ Install FFmpeg and make sure `ffmpeg` is available on `PATH`. Set `GEMINI_API_KE
 
 Create a Gradio Space and add `GEMINI_API_KEY` under **Settings → Variables and secrets**. Spaces installs `requirements.txt` and the system packages in `packages.txt`, then launches the root `app.py`. The optional password field also accepts a key entered in the browser. `GOOGLE_API_KEY` is supported as an environment fallback.
 
-This app runs its YOLO detection on CPU. If the Space uses ZeroGPU, the root entry point registers a hidden callback so ZeroGPU's startup check passes; that callback is never invoked, and analysis does not request GPU time. Choose **CPU Basic** in Space settings when available.
+This app runs YOLO detection on CPU. If the Space uses ZeroGPU, the **Check GPU runtime** button provides the registered `@spaces.GPU` handler that ZeroGPU requires at startup. It requests a GPU only when clicked; normal video analysis stays on CPU. Choose **CPU Basic** in Space settings when available.
 
 Successful model responses are cached under `outputs/model_cache`, keyed by the model request and its exact inputs, so repeating the same configuration reuses the response without another Gemini API call. On a standard Space this cache lasts for the lifetime of its writable container; attach persistent storage if it should survive rebuilds or restarts. No paid API calls are made during startup.
 
