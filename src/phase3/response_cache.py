@@ -12,13 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 
-CACHE_ROOT = Path(
-    os.environ.get(
-        "DASHCAM_CACHE_DIR",
-        str(Path(__file__).resolve().parents[2] / "outputs"),
-    )
-).expanduser()
-CACHE_DIR = CACHE_ROOT / "model_cache"
+CACHE_DIR = Path(__file__).resolve().parents[2] / "outputs" / "model_cache"
 CACHE_SCHEMA_VERSION = 1
 _KEY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _KEY_LOCKS_GUARD = threading.Lock()

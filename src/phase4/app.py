@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import gradio as gr
 
 from src.phase2.detector import DashcamDetector
-from src.phase2.incident_extractor import DEFAULT_CONTEXT_SECONDS, IncidentExtractor
+from src.phase2.incident_extractor import IncidentExtractor
 from src.phase3.keyframe_sampler import sample_keyframes
 from src.phase3.vlm_narrator import VLMNarrator
 from src.phase3.report_generator import ReportGenerator
@@ -47,12 +47,6 @@ from src.phase3.gemini_api import (
     resolve_api_key,
 )
 from src.phase3.response_cache import clear_model_response_cache
-from src.phase3.run_cache import (
-    analysis_run_key,
-    clear_analysis_run_cache,
-    load_analysis_run,
-    save_analysis_run,
-)
 from src.phase4.pdf_exporter import PDFExporter
 
 
@@ -193,13 +187,6 @@ def get_singletons():
     return _detector, _pdf_exporter
 
 
-def clear_all_caches() -> str:
-    return "\n".join([
-        clear_analysis_run_cache(),
-        clear_model_response_cache(),
-    ])
-
-
 def process_video(
     video_file,
     n_keyframes: int,
@@ -214,57 +201,13 @@ def process_video(
     Yields (log_text, gallery_images, json_text, prose_text, pdf_path, clip_path)
     """
     if video_file is None:
-        yield "Please upload a dashcam video.", [], "{}", "", None, None
+        yield "❌ Please upload a dashcam video.", [], "{}", "", None, None
         return
-
-    video_path = (
-        video_file
-        if isinstance(video_file, (str, os.PathLike))
-        else getattr(video_file, "name", None) or getattr(video_file, "path", None)
-    )
-    if not video_path or not Path(video_path).is_file():
-        yield "The selected video file is unavailable. Please select or upload it again.", [], "{}", "", None, None
-        return
-    video_path = str(video_path)
 
     uses_gemini = any(
         str(model or "").startswith("gemini-")
         for model in (vlm_model, llm_model)
     )
-    run_settings = {
-        "keyframes": int(n_keyframes),
-        "vlm_model": str(vlm_model or ""),
-        "llm_model": str(llm_model or ""),
-        "skip_detection": bool(skip_detection),
-        "incident_context_seconds": DEFAULT_CONTEXT_SECONDS,
-        "incident_detector": {
-            "overlap_threshold": 0.15,
-            "flow_spike_k": 2.5,
-            "minimum_flow_spike": 3.0,
-            "cooldown_frames": 60,
-            "detector_confidence": 0.35,
-            "device": "cpu",
-        },
-    }
-    yield "Checking for a cached analysis of this exact video and configuration...", [], "{}", "", None, None
-    run_cache_key = analysis_run_key(video_path, run_settings)
-    if run_cache_key:
-        cached_run = load_analysis_run(run_cache_key, video_path)
-        if cached_run is not None:
-            cache_log = (
-                f"[Cache] Full analysis hit ({run_cache_key[:12]}). "
-                "Detection, keyframe extraction, and model calls were skipped."
-            )
-            yield (
-                cache_log,
-                cached_run["gallery"],
-                cached_run["json"],
-                cached_run["prose"],
-                cached_run["pdf"],
-                cached_run["clip"],
-            )
-            return
-
     api_key = resolve_api_key(gemini_api_key) if uses_gemini else None
     if uses_gemini and not api_key:
         yield (
@@ -296,10 +239,8 @@ def process_video(
         ), [], "{}", "", None, None
         return
 
-    log_lines = [
-        "[Cache] No matching completed analysis was found; starting a fresh run.",
-        f"▶ Processing: {Path(video_path).name}",
-    ]
+    video_path = video_file if isinstance(video_file, str) else video_file.name
+    log_lines = [f"▶ Processing: {Path(video_path).name}"]
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = f"outputs/reports/{ts}"
     Path(output_dir).mkdir(parents=True, exist_ok=True)
@@ -340,15 +281,6 @@ def process_video(
         else:
             if uses_gemini:
                 log("  ⚠ No incident detected. Gemini was not called; the full video stayed on this device.")
-                save_analysis_run(
-                    run_cache_key,
-                    source_video_path=video_path,
-                    clip_path=None,
-                    gallery=[],
-                    json_text="{}",
-                    prose="",
-                    pdf_path=None,
-                )
                 yield "\n".join(log_lines), [], "{}", "", None, None
                 return
             incident_clips = [video_path]
@@ -455,15 +387,6 @@ def process_video(
         final_pdf = str(pdfs[-1])
 
     gallery_rgb = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in all_gallery_images]
-    save_analysis_run(
-        run_cache_key,
-        source_video_path=video_path,
-        clip_path=final_clip,
-        gallery=gallery_rgb,
-        json_text=final_json,
-        prose=final_prose,
-        pdf_path=final_pdf,
-    )
     yield final_log, gallery_rgb, final_json, final_prose, final_pdf, final_clip
 
 
@@ -600,11 +523,9 @@ def build_ui(zerogpu_handler=None):
                             show_progress="hidden",
                         )
                     gr.Markdown(
-                        "Exact repeat analyses reuse the full analysis cache and skip detection, "
-                        "keyframe extraction, and model calls. Individual model responses are also cached in "
-                        "the model response cache."
+                        "Matching model requests reuse cached responses from `outputs/model_cache`."
                     )
-                    clear_cache_button = gr.Button("Clear analysis and model caches")
+                    clear_cache_button = gr.Button("Clear cached model responses")
                     cache_status = gr.Markdown()
                     skip_det = gr.Checkbox(
                         label="Skip incident detection and process the full video",
@@ -664,7 +585,7 @@ def build_ui(zerogpu_handler=None):
             show_progress="minimal",
         )
         clear_cache_button.click(
-            fn=clear_all_caches,
+            fn=clear_model_response_cache,
             inputs=[],
             outputs=[cache_status],
             show_progress="hidden",
