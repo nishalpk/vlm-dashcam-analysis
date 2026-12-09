@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+*.egg-info/
+
+# Virtual environment
+.venv/
+env/
+venv/
+
+# Outputs (generated at runtime)
+outputs/
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+
+# Test files / sample videos (large)
+data/samples/*.mp4
+data/samples/*.avi
+data/samples/*.mov
+
+# Screenshots
+*.png
+*.jpg
+*.jpeg
+
+# Docs (not needed in container)
+docs/
+README.md
+
+# Zerops config (already in container root)
+# zerops.yml — keep this so Zerops can read it

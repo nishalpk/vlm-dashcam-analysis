@@ -1,0 +1,79 @@
+# =============================================================================
+#  zerops.yml — Zerops deployment configuration
+#  Local AI Dashcam Incident Explainer
+#
+#  Service type: Python (3.11)
+#  UI port:      7860 (Gradio)
+#  Ollama port:  11434 (internal, not exposed)
+#
+#  Instructions:
+#    1. Create a new project in Zerops dashboard
+#    2. Add a Python 3.11 service named "dashcam"
+#    3. Connect your GitHub/GitLab repo
+#    4. Deploy — first boot will pull Ollama models (~10 GB, takes ~10 min)
+# =============================================================================
+
+zerops:
+  - setup: dashcam
+
+    # ── Build phase ────────────────────────────────────────────────────────────
+    build:
+      base: python@3.11
+
+      # System packages needed at build time
+      prepareCommands:
+        - apt-get update
+        - apt-get install -y ffmpeg curl libglib2.0-0 libgl1-mesa-glx libgomp1 ca-certificates
+        # Install Ollama binary so it's available at runtime
+        - curl -fsSL https://ollama.com/install.sh | sh
+
+      # Install Python dependencies
+      buildCommands:
+        - pip install --upgrade pip
+        - pip install -r requirements.txt
+        - python3 -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)"
+
+      # Files/dirs to deploy to the runtime container
+      deployFiles:
+        - src
+        - requirements.txt
+        - start.sh
+        - yolo11n.pt
+        - zerops.yml
+
+    # ── Runtime phase ──────────────────────────────────────────────────────────
+    run:
+      base: python@3.11
+
+      # System packages needed at runtime
+      prepareCommands:
+        - apt-get update
+        - apt-get install -y ffmpeg libglib2.0-0 libgl1-mesa-glx libgomp1 ca-certificates
+        - curl -fsSL https://ollama.com/install.sh | sh
+
+      # Make startup script executable then run it
+      # start.sh: starts Ollama, pulls models, then launches Gradio
+      initCommands:
+        - chmod +x start.sh
+
+      start: bash start.sh
+
+      # Expose Gradio UI
+      ports:
+        - port: 7860
+          httpSupport: true
+
+      # Health check — Gradio responds with 200 on /
+      readinessCheck:
+        httpGet:
+          port: 7860
+          path: /
+        initialDelaySeconds: 120
+        periodSeconds: 30
+        timeoutSeconds: 10
+        failureThreshold: 10
+
+      # Resource recommendations:
+      # - RAM: 16 GB minimum (Mistral 7B ~5 GB + MiniCPM-V ~8 GB + app overhead)
+      # - CPU: 4+ cores for inference
+      # - Disk: 20 GB for model weights + outputs
