@@ -474,12 +474,11 @@ def build_ui(zerogpu_handler=None):
 
                 gr.Examples(
                     examples=[
-                        [str(project_root / "samples" / "test_dashcam_h264.mp4")],
-                        [str(project_root / "samples" / "real_dashcam_5.mp4")],
-                        [str(project_root / "samples" / "real_dashcam_4.mp4")],
+                        [str(project_root / "nexar" / "clips" / "00329.mp4")],
+                        [str(project_root / "nexar" / "clips" / "00141.mp4")],
                     ],
                     inputs=video_input,
-                    label="Demo clips",
+                    label="Sample Nexar clips (click to load)",
                 )
 
                 n_keyframes = gr.Slider(
