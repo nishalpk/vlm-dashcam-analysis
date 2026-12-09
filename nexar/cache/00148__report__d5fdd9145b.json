@@ -1,0 +1,53 @@
+{
+  "clip_id": "00148",
+  "vlm_model_id": "gemini-3.5-flash-lite",
+  "report_model_id": "gemini-3.5-flash-lite",
+  "num_vlm_samples": 1,
+  "gate_threshold": 1,
+  "single_sample_mode": true,
+  "simulated_metadata": {
+    "clip_id": "00148",
+    "metadata_source": "simulated",
+    "vehicle_id": "VEH-001",
+    "date": "2026-09-28",
+    "start_time": "13:38:16"
+  },
+  "observed": {
+    "weather": {
+      "value": "clear",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "time_of_day": {
+      "value": "day",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "signal_state": {
+      "value": "green",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "driver_attention_proxy": {
+      "value": "normal",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "events": []
+  },
+  "flagged": [],
+  "inferred": {
+    "incident_detected": false,
+    "contributing_factors": [],
+    "root_cause": {
+      "summary": "No incident observed.",
+      "confidence": 1.0
+    }
+  },
+  "narrative": "Observed Facts: The incident reconstruction for clip ID 00148, involving vehicle VEH-001 on September 28, 2026, at 13:38:16, indicates clear weather conditions during the day. The traffic signal state was observed as green, and the driver attention proxy was normal with no recorded events. Inferred Cause: No incident observed, resulting in no contributing factors or root cause to infer.",
+  "created_at_utc": "2026-12-03T17:44:34.019209+00:00"
+}

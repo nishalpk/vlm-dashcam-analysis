@@ -1,0 +1,66 @@
+{
+  "clip_id": "00329",
+  "vlm_model_id": "gemini-3.5-flash-lite",
+  "report_model_id": "gemini-3.5-flash-lite",
+  "num_vlm_samples": 1,
+  "gate_threshold": 1,
+  "single_sample_mode": true,
+  "simulated_metadata": {
+    "clip_id": "00329",
+    "metadata_source": "simulated",
+    "vehicle_id": "VEH-008",
+    "date": "2026-09-23",
+    "start_time": "16:26:14"
+  },
+  "observed": {
+    "weather": {
+      "value": "clear",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "time_of_day": {
+      "value": "day",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "signal_state": {
+      "value": "none_visible",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "driver_attention_proxy": {
+      "value": "normal",
+      "votes": 1,
+      "total": 1,
+      "confidence": 1.0
+    },
+    "events": [
+      {
+        "event": "lead_vehicle_brakes",
+        "t_sec": 20.0,
+        "votes": 1,
+        "total": 1,
+        "confidence": 1.0
+      }
+    ]
+  },
+  "flagged": [],
+  "inferred": {
+    "incident_detected": true,
+    "contributing_factors": [
+      {
+        "factor": "lead vehicle braking",
+        "confidence": 1.0
+      }
+    ],
+    "root_cause": {
+      "summary": "Based on the observed sequence, the incident was precipitated by the lead vehicle applying its brakes at t=20.0 seconds.",
+      "confidence": 1.0
+    }
+  },
+  "narrative": "Observed Facts: The incident occurred on 2026-09-23 at 16:26:14 under clear daytime conditions with normal driver attention and no visible traffic signals. At t=20.0 seconds, the lead vehicle brakes were observed. Inferred Cause: Based on the observed sequence, the event was initiated by the lead vehicle applying its brakes.",
+  "created_at_utc": "2026-12-03T17:37:55.888315+00:00"
+}

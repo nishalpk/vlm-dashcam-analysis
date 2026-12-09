@@ -1,0 +1,53 @@
+{
+  "clip_id": "00809",
+  "vlm_model_id": "nvidia/nemotron-3.5-super-vl:free",
+  "report_model_id": "nvidia/nemotron-3.5-super-vl:free",
+  "num_vlm_samples": 5,
+  "gate_threshold": 3,
+  "single_sample_mode": false,
+  "simulated_metadata": {
+    "clip_id": "00809",
+    "metadata_source": "simulated",
+    "vehicle_id": "VEH-005",
+    "date": "2026-09-21",
+    "start_time": "09:01:47"
+  },
+  "observed": {
+    "weather": {
+      "value": "clear",
+      "votes": 5,
+      "total": 5,
+      "confidence": 1.0
+    },
+    "time_of_day": {
+      "value": "night",
+      "votes": 5,
+      "total": 5,
+      "confidence": 1.0
+    },
+    "signal_state": {
+      "value": "green",
+      "votes": 5,
+      "total": 5,
+      "confidence": 1.0
+    },
+    "driver_attention_proxy": {
+      "value": "normal",
+      "votes": 4,
+      "total": 5,
+      "confidence": 0.8
+    },
+    "events": []
+  },
+  "flagged": [],
+  "inferred": {
+    "incident_detected": false,
+    "contributing_factors": [],
+    "root_cause": {
+      "summary": "No incident observed",
+      "confidence": 1.0
+    }
+  },
+  "narrative": "Observed Facts: On 2026-09-21 at 09:01:47, vehicle VEH-005 operated under clear weather conditions during nighttime hours. The traffic signal state was green with 100% agreement confidence. Driver attention proxy was normal with 80% agreement confidence. No collision, near_miss, or hazard events were recorded. Inferred Cause: No incident occurred; therefore, no contributing factors or root cause can be inferred from the observed sequence.",
+  "created_at_utc": "2026-12-03T17:09:46.995455+00:00"
+}

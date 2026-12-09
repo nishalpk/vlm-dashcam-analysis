@@ -1,0 +1,41 @@
+{
+  "clip_id": "00148",
+  "sample_idx": 1,
+  "model_id": "gemini-3.5-flash-lite",
+  "requested_model_id": "gemini-3.5-flash-lite",
+  "temperature": 0.7,
+  "cache_hash": "bb2b904eb4",
+  "preprocessing": {
+    "anchor_sec": 19.233,
+    "used_midpoint_fallback": false,
+    "window_start_sec": 13.233,
+    "window_end_sec": 25.233,
+    "pad_before_sec": 6.0,
+    "pad_after_sec": 6.0,
+    "sample_fps": 1.0,
+    "frame_timestamps_sec": [
+      13.23,
+      14.23,
+      15.23,
+      16.23,
+      17.23,
+      18.23,
+      19.23,
+      20.23,
+      21.23,
+      22.23,
+      23.23,
+      24.23,
+      25.23
+    ]
+  },
+  "created_at_utc": "2026-12-03T17:43:19.452247+00:00",
+  "timeline": {
+    "weather": "clear",
+    "time_of_day": "day",
+    "signal_state": "green",
+    "scene_observations": "The ego vehicle travels straight through an intersection following traffic while the surrounding vehicles proceed normally without any sudden maneuvers or hazards.",
+    "events": [],
+    "driver_attention_proxy": "normal"
+  }
+}
