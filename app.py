@@ -10,9 +10,7 @@ _SPACES_GPU = getattr(spaces, "GPU", None) if spaces is not None else None
 
 import os
 
-import gradio as gr
-
-from src.phase4.app import CSS, build_ui
+from src.phase4.app import build_ui
 
 
 if _SPACES_GPU is not None:
@@ -50,10 +48,10 @@ if __name__ == "__main__":
         server_port=int(os.getenv("PORT", 7860)),
         share=False,
         show_error=True,
-        css=CSS,
-        theme=gr.themes.Base(
-            primary_hue=gr.themes.colors.gray,
-            secondary_hue=gr.themes.colors.gray,
-            neutral_hue=gr.themes.colors.gray,
-        ),
+        # css=CSS,
+        # theme=gr.themes.Base(
+        #     primary_hue=gr.themes.colors.gray,
+        #     secondary_hue=gr.themes.colors.gray,
+        #     neutral_hue=gr.themes.colors.gray,
+        # ),
     )
