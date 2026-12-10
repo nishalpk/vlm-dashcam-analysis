@@ -193,6 +193,62 @@ def get_singletons():
     return _detector, _pdf_exporter
 
 
+def _video_time_range(video_path: str) -> dict[str, float]:
+    """Return the full source-video range, rounded to the displayed precision."""
+    capture = cv2.VideoCapture(video_path)
+    try:
+        fps = capture.get(cv2.CAP_PROP_FPS)
+        frame_count = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+        duration = frame_count / fps if fps and frame_count else 0.0
+    finally:
+        capture.release()
+    duration = round(max(0.0, duration), 2)
+    return {"start_sec": 0.0, "end_sec": duration, "duration_sec": duration}
+
+
+def _incident_summary_text(overview: dict, selected_index: int | None = None) -> str:
+    status = overview.get("status", "pending")
+    incidents = overview.get("incidents", [])
+    video_range = overview.get("video_range") or {}
+    if status == "pending":
+        return "Incident timestamps will appear here after detection."
+    if status == "skipped":
+        return (
+            "Incident detection skipped; analyzing the full video.\n"
+            f"Start: {video_range.get('start_sec', 0.0):.2f}s | "
+            f"End: {video_range.get('end_sec', 0.0):.2f}s | "
+            f"Duration: {video_range.get('duration_sec', 0.0):.2f}s"
+        )
+    if not incidents:
+        return "0 incidents detected."
+
+    count = len(incidents)
+    noun = "incident" if count == 1 else "incidents"
+    lines = [f"{count} {noun} detected."]
+    for index, metadata in enumerate(incidents, start=1):
+        incident_number = metadata.get("incident_index", index)
+        lines.append(
+            f"Incident {incident_number}: Start: {metadata['start_sec']:.2f}s | "
+            f"End: {metadata['end_sec']:.2f}s | "
+            f"Duration: {metadata['duration_sec']:.2f}s"
+        )
+    if selected_index is not None and 0 <= selected_index < count:
+        incident_number = incidents[selected_index].get("incident_index", selected_index + 1)
+        lines.append(f"Displaying Incident {incident_number}.")
+    return "\n".join(lines)
+
+
+def _incident_dropdown_update(results: list[dict]):
+    choices = [(item["label"], str(index)) for index, item in enumerate(results)]
+    multiple = len(choices) > 1
+    return gr.Dropdown(
+        choices=choices,
+        value="0" if choices else None,
+        visible=multiple,
+        interactive=multiple,
+    )
+
+
 def process_video(
     video_file,
     n_keyframes: int,
@@ -202,6 +258,8 @@ def process_video(
     gemini_api_key: str | None = None,
     enable_3call_gating: bool = False,
     minicpm_runner=None,
+    incident_results: list[dict] | None = None,
+    incident_overview: dict | None = None,
     progress=gr.Progress(track_tqdm=True),
 ):
     """
@@ -258,6 +316,7 @@ def process_video(
         return
 
     video_path = video_file if isinstance(video_file, str) else video_file.name
+    video_range = _video_time_range(video_path)
     log_lines = [f"▶ Processing: {Path(video_path).name}"]
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = f"outputs/reports/{ts}"
@@ -268,13 +327,20 @@ def process_video(
         return "\n".join(log_lines)
 
     detector, pdf_exp = get_singletons()
+    processed_results = incident_results if incident_results is not None else []
+    processed_results.clear()
+    overview = incident_overview if incident_overview is not None else {}
+    overview.clear()
+    overview.update({"status": "pending", "incidents": [], "video_range": video_range})
 
     # ── Step 1: Incident Detection ──────────────────────────────────────────
     yield log("🔍 Step 1/4: Detecting incidents..."), [], "{}", "", None, None
 
     incident_clips: list[str] = []
+    clip_metadata: dict[str, dict] = {}
     if skip_detection:
         incident_clips = [video_path]
+        overview.update({"status": "skipped", "incidents": []})
         log("  ℹ Skip-detection mode: using full video")
     else:
         extractor = IncidentExtractor()
@@ -293,10 +359,19 @@ def process_video(
             progress_callback=update_detection_progress,
         )
         if windows:
-            clips = sorted(Path(inc_dir).glob("incident_*.mp4"))
-            incident_clips = [str(c) for c in clips]
+            for window in windows:
+                clip_path = window.metadata.get("clip_path")
+                if clip_path and Path(clip_path).is_file():
+                    clip_path = str(clip_path)
+                    incident_clips.append(clip_path)
+                    clip_metadata[clip_path] = window.metadata
+            overview.update({
+                "status": "detected",
+                "incidents": [dict(window.metadata) for window in windows],
+            })
             log(f"  ✓ Found {len(windows)} incident(s)")
         else:
+            overview.update({"status": "none", "incidents": []})
             if uses_gemini:
                 log("  ⚠ No incident detected. Gemini was not called; the full video stayed on this device.")
                 yield "\n".join(log_lines), [], "{}", "", None, None
@@ -307,11 +382,12 @@ def process_video(
     yield "\n".join(log_lines), [], "{}", "", None, None
 
     all_json: list[dict] = []
-    all_gallery_images: list[np.ndarray] = []
 
     for idx, clip_path in enumerate(incident_clips, 1):
         current_clip = clip_path
-        yield log(f"\n🎞  Incident {idx}: {Path(clip_path).name}"), [], "{}", "", None, current_clip
+        time_metadata = clip_metadata.get(str(clip_path), video_range)
+        incident_number = time_metadata.get("incident_index", idx)
+        yield log(f"\n🎞  Incident {incident_number}: {Path(clip_path).name}"), [], "{}", "", None, current_clip
 
         # ── Step 2: Keyframe Sampling ────────────────────────────────────
         log(f"  📷 Step 2/4: Sampling {n_keyframes} keyframes...")
@@ -332,10 +408,8 @@ def process_video(
             dets = detector.detect_frame(frame)
             annotated_frames.append(detector.annotate_frame(frame, dets))
 
-        all_gallery_images.extend(annotated_frames)
-
-        # Convert for Gradio gallery (RGB)
-        gallery_rgb = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in all_gallery_images]
+        # Keep each gallery separate so the incident selector can swap it cleanly.
+        gallery_rgb = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in annotated_frames]
 
         log(f"  ✓ {len(annotated_frames)} frames annotated")
         yield "\n".join(log_lines), gallery_rgb, "{}", "", None, current_clip
@@ -378,10 +452,13 @@ def process_video(
 
         incident_json.update({
             "clip_path": str(clip_path),
+            "start_sec": time_metadata["start_sec"],
+            "end_sec": time_metadata["end_sec"],
+            "duration_sec": time_metadata["duration_sec"],
+            "incident_index": incident_number,
             "keyframe_count": n_keyframes,
             "vlm_model": vlm_model,
             "inference_time_s": round(t1 - t0, 2),
-            "timestamp": ts,
         })
 
         log(f"  ✓ VLM done in {incident_json['inference_time_s']}s | "
@@ -395,7 +472,6 @@ def process_video(
 
         reporter = ReportGenerator(model=llm_model, api_key=api_key)
         prose = reporter.generate(incident_json)
-        prose = prose.replace("[DATE]", datetime.now().strftime("%d %B %Y"))
         incident_json["prose_report"] = prose
 
         # Save JSON
@@ -415,24 +491,52 @@ def process_video(
 
         log(f"  ✓ PDF: {pdf_path}")
         all_json.append(incident_json)
+        if str(clip_path) in clip_metadata:
+            incident_label = (
+                f"Incident {incident_number} ({time_metadata['start_sec']:.2f}s - "
+                f"{time_metadata['end_sec']:.2f}s)"
+            )
+        else:
+            incident_label = (
+                f"Full video ({time_metadata['start_sec']:.2f}s - "
+                f"{time_metadata['end_sec']:.2f}s)"
+            )
+        result_record = {
+            "label": incident_label,
+            "gallery": gallery_rgb,
+            "json_text": json.dumps(incident_json, indent=2),
+            "prose": prose,
+            "pdf_path": pdf_path,
+            "clip_path": current_clip,
+            "start_sec": time_metadata["start_sec"],
+            "end_sec": time_metadata["end_sec"],
+            "duration_sec": time_metadata["duration_sec"],
+            "incident_index": incident_number,
+        }
+        processed_results.append(result_record)
 
-        best_json_text = json.dumps(all_json[0] if all_json else {}, indent=2)
-        best_prose = all_json[0].get("prose_report", "") if all_json else ""
-
-        yield "\n".join(log_lines), gallery_rgb, best_json_text, best_prose, pdf_path, current_clip
+        yield (
+            "\n".join(log_lines),
+            gallery_rgb,
+            result_record["json_text"],
+            prose,
+            pdf_path,
+            current_clip,
+        )
 
     final_log = log(f"\n✅ Done! {len(all_json)} incident(s) processed.")
-    final_json = json.dumps(all_json[0] if all_json else {}, indent=2)
-    final_prose = all_json[0].get("prose_report", "") if all_json else ""
-    final_pdf = None
-    final_clip = incident_clips[-1] if incident_clips else None
-    # find latest pdf
-    pdfs = sorted(Path(output_dir).glob("*.pdf"))
-    if pdfs:
-        final_pdf = str(pdfs[-1])
-
-    gallery_rgb = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in all_gallery_images]
-    yield final_log, gallery_rgb, final_json, final_prose, final_pdf, final_clip
+    if processed_results:
+        first_result = processed_results[0]
+        yield (
+            final_log,
+            first_result["gallery"],
+            first_result["json_text"],
+            first_result["prose"],
+            first_result["pdf_path"],
+            first_result["clip_path"],
+        )
+    else:
+        yield final_log, [], "{}", "", None, None
 
 
 # Monochrome UI styling.
@@ -470,6 +574,21 @@ body, .gradio-container {
     border: 1px solid #c9c9c9 !important;
     color: #111111 !important;
 }
+.gradio-container button,
+.gradio-container input,
+.gradio-container select,
+.gradio-container textarea,
+.gradio-container [role="button"],
+.gradio-container [role="checkbox"],
+.gradio-container [role="combobox"] {
+    pointer-events: auto !important;
+}
+.gradio-container button,
+.gradio-container input[type="checkbox"],
+.gradio-container [role="button"],
+.gradio-container [role="checkbox"] {
+    cursor: pointer !important;
+}
 .gradio-container button.primary {
     background: #111111 !important;
     border-color: #111111 !important;
@@ -484,9 +603,13 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
     nexar_clips_by_path = {clip["path"]: clip for clip in nexar_clip_catalog}
 
     with gr.Blocks(title="Dashcam Incident Explainer") as demo:
+        incident_results_state = gr.State({
+            "results": [],
+            "overview": {"status": "pending", "incidents": []},
+        })
         gr.Markdown(
-            "# Dashcam Incident Explainer\n"
-            "Choose a Nexar clip or upload a video, then analyze the incident."
+            "# VLM-Powered Accident Analysis from Dashcam Footage"
+            # "Choose a Nexar clip or upload a video, then analyze the incident."
         )
 
         with gr.Row(equal_height=False):
@@ -555,10 +678,10 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
                         type="password",
                         value="",
                     )
-                    gemini_refresh = gr.Button("Refresh Gemini model list")
+                    gemini_refresh = gr.Button("Refresh Gemini model list", interactive=True)
                     gemini_model_status = gr.Markdown()
                     if zerogpu_handler is not None:
-                        gpu_runtime_button = gr.Button("Check GPU runtime")
+                        gpu_runtime_button = gr.Button("Check GPU runtime", interactive=True)
                         gpu_runtime_status = gr.Markdown()
                         gpu_runtime_button.click(
                             fn=zerogpu_handler,
@@ -570,22 +693,30 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
                     gr.Markdown(
                         "Matching model requests reuse cached responses from `outputs/model_cache`."
                     )
-                    clear_cache_button = gr.Button("Clear cached model responses")
+                    clear_cache_button = gr.Button("Clear cached model responses", interactive=True)
                     cache_status = gr.Markdown()
-                    enable_3call_gating = gr.Checkbox(
-                        value=False,
-                        label="Enable 3-Call Gating (2/3 Majority Vote Anti-Hallucination)",
-                    )
                     skip_det = gr.Checkbox(
                         label="Skip incident detection and process the full video",
                         value=False,
+                        interactive=True,
                     )
                     gr.Markdown(
                         "Gemini receives selected keyframes and report text for detected incidents. "
                         "The source video remains on this device."
                     )
 
-                submit_btn = gr.Button("Analyze incident", variant="primary", size="lg")
+                enable_3call_gating = gr.Checkbox(
+                    value=False,
+                    label="Enable 3-Call Gating (2/3 Majority Vote Anti-Hallucination)",
+                    info="Runs the selected vision model at temperatures 0.0, 0.3, and 0.6, then keeps 2/3 consensus.",
+                    interactive=True,
+                )
+                submit_btn = gr.Button(
+                    "Analyze incident",
+                    variant="primary",
+                    size="lg",
+                    interactive=True,
+                )
 
             with gr.Column(scale=1, min_width=380):
                 log_box = gr.Textbox(
@@ -593,6 +724,19 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
                     lines=8,
                     max_lines=14,
                     placeholder="Analysis progress appears here.",
+                )
+                incident_summary = gr.Textbox(
+                    label="Detected Incidents & Timestamps",
+                    lines=4,
+                    interactive=False,
+                    value="Incident timestamps will appear here after detection.",
+                )
+                incident_selector = gr.Dropdown(
+                    label="Select Incident",
+                    choices=[],
+                    value=None,
+                    visible=False,
+                    interactive=False,
                 )
                 incident_clip = gr.Video(
                     label="Incident clip",
@@ -631,7 +775,9 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
             enable_gating,
             progress=gr.Progress(track_tqdm=True),
         ):
-            yield from process_video(
+            incident_results: list[dict] = []
+            incident_overview: dict = {}
+            for update in process_video(
                 video_file,
                 keyframe_count,
                 vision_model,
@@ -640,7 +786,45 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
                 gemini_api_key=api_key,
                 enable_3call_gating=enable_gating,
                 minicpm_runner=minicpm_runner,
+                incident_results=incident_results,
+                incident_overview=incident_overview,
                 progress=progress,
+            ):
+                state_value = {
+                    "results": list(incident_results),
+                    "overview": {
+                        "status": incident_overview.get("status", "pending"),
+                        "incidents": [
+                            dict(item)
+                            for item in incident_overview.get("incidents", [])
+                        ],
+                        "video_range": dict(incident_overview.get("video_range", {})),
+                    },
+                }
+                yield (
+                    *update,
+                    _incident_summary_text(incident_overview),
+                    _incident_dropdown_update(incident_results),
+                    state_value,
+                )
+
+        def show_selected_incident(selected_index, state_value):
+            state_value = state_value or {}
+            results = state_value.get("results", [])
+            try:
+                index = int(selected_index)
+                record = results[index]
+            except (TypeError, ValueError, IndexError):
+                return [], "{}", "", None, None, _incident_summary_text(
+                    state_value.get("overview", {"status": "pending", "incidents": []})
+                )
+            return (
+                record["gallery"],
+                record["json_text"],
+                record["prose"],
+                record["pdf_path"],
+                record["clip_path"],
+                _incident_summary_text(state_value.get("overview", {}), index),
             )
 
         submit_btn.click(
@@ -654,8 +838,24 @@ def build_ui(zerogpu_handler=None, minicpm_runner=None):
                 gemini_api_key,
                 enable_3call_gating,
             ],
-            outputs=[log_box, gallery, json_output, prose_output, pdf_download, incident_clip],
+            outputs=[
+                log_box,
+                gallery,
+                json_output,
+                prose_output,
+                pdf_download,
+                incident_clip,
+                incident_summary,
+                incident_selector,
+                incident_results_state,
+            ],
             show_progress="full",
+        )
+        incident_selector.change(
+            fn=show_selected_incident,
+            inputs=[incident_selector, incident_results_state],
+            outputs=[gallery, json_output, prose_output, pdf_download, incident_clip, incident_summary],
+            show_progress="hidden",
         )
         gemini_refresh.click(
             fn=refresh_gemini_models,
@@ -679,10 +879,10 @@ if __name__ == "__main__":
         server_port=int(os.environ.get("GRADIO_SERVER_PORT", "7861")),
         share=False,
         show_error=True,
-        css=CSS,
-        theme=gr.themes.Base(
-            primary_hue=gr.themes.colors.gray,
-            secondary_hue=gr.themes.colors.gray,
-            neutral_hue=gr.themes.colors.gray,
-        ),
+        # css=CSS,
+        # theme=gr.themes.Base(
+        #     primary_hue=gr.themes.colors.gray,
+        #     secondary_hue=gr.themes.colors.gray,
+        #     neutral_hue=gr.themes.colors.gray,
+        # ),
     )

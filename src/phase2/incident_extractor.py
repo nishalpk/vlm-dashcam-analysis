@@ -24,10 +24,13 @@ from typing import Callable
 import cv2
 import numpy as np
 
-DEFAULT_CONTEXT_SECONDS = 5.0
-
 # Local imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.phase2.incident_windows import (
+    DEFAULT_CONTEXT_SECONDS,
+    IncidentWindow,
+    merge_incident_windows,
+)
 from src.phase2.detector import DashcamDetector, Detection
 from src.phase2.tracker import SORTTracker
 from src.phase2.optical_flow import (
@@ -51,27 +54,6 @@ def iou(a: tuple, b: tuple) -> float:
 
 # ─── Incident Window ─────────────────────────────────────────────────────────
 
-class IncidentWindow:
-    def __init__(self, trigger_frame: int, fps: float,
-                 before_s: float = DEFAULT_CONTEXT_SECONDS,
-                 after_s: float = DEFAULT_CONTEXT_SECONDS):
-        self.trigger_frame = trigger_frame
-        self.fps = fps
-        before_frames = int(fps * before_s)
-        after_frames = int(fps * after_s)
-        self.start_frame = max(0, trigger_frame - before_frames)
-        self.end_frame = trigger_frame + after_frames
-        self.start_sec = self.start_frame / fps
-        self.end_sec = self.end_frame / fps
-
-    def __repr__(self):
-        return (f"IncidentWindow(trigger={self.trigger_frame}, "
-                f"range=[{self.start_frame}–{self.end_frame}], "
-                f"time=[{self.start_sec:.1f}s–{self.end_sec:.1f}s])")
-
-
-# ─── Main Extractor ──────────────────────────────────────────────────────────
-
 class IncidentExtractor:
     def __init__(
         self,
@@ -81,6 +63,8 @@ class IncidentExtractor:
         before_s: float = DEFAULT_CONTEXT_SECONDS,
         after_s: float = DEFAULT_CONTEXT_SECONDS,
         cooldown_frames: int = 60,  # prevent duplicate triggers
+        merge_gap_s: float = 3.0,
+        minimum_duration_s: float = 1.0,
     ):
         self.overlap_thresh = overlap_thresh
         self.flow_spike_k = flow_spike_k
@@ -88,6 +72,8 @@ class IncidentExtractor:
         self.before_s = before_s
         self.after_s = after_s
         self.cooldown_frames = cooldown_frames
+        self.merge_gap_s = merge_gap_s
+        self.minimum_duration_s = minimum_duration_s
 
     def process_video(
         self,
@@ -182,23 +168,48 @@ class IncidentExtractor:
                         break
 
             if overlap_found and flow_spike_any:
-                window = IncidentWindow(frame_idx, fps, self.before_s, self.after_s)
+                window = IncidentWindow(
+                    frame_idx,
+                    fps,
+                    self.before_s,
+                    self.after_s,
+                    total_frames=total_frames or None,
+                )
                 incidents.append(window)
                 last_trigger = frame_idx
                 print(f"[Extractor] ⚠  Incident detected at frame {frame_idx} "
                       f"({frame_idx/fps:.1f}s)")
-                self._save_clip(video_path, window, output_dir, len(incidents))
 
             prev_gray = gray
 
         cap.release()
+        incidents = merge_incident_windows(
+            incidents,
+            merge_gap_s=self.merge_gap_s,
+            minimum_duration_s=self.minimum_duration_s,
+        )
+        saved_incidents: list[IncidentWindow] = []
+        for window in incidents:
+            incident_number = len(saved_incidents) + 1
+            clip_path = self._save_clip(video_path, window, output_dir, incident_number)
+            if not clip_path:
+                continue
+            window.metadata["incident_index"] = incident_number
+            window.metadata["clip_path"] = clip_path
+            saved_incidents.append(window)
+            print(
+                f"[Extractor] Incident {incident_number}: {Path(clip_path).name} "
+                f"[{window.start_sec:.2f}s - {window.end_sec:.2f}s]",
+                flush=True,
+            )
+        incidents = saved_incidents
         print(f"[Extractor] Found {len(incidents)} incident(s).", flush=True)
         return incidents
 
     def _save_clip(
         self, video_path: str, window: IncidentWindow,
         output_dir: str, idx: int
-    ):
+    ) -> str | None:
         """Export incident clip using FFmpeg trim."""
         duration = window.end_sec - window.start_sec
         out_path = os.path.join(output_dir, f"incident_{idx:03d}.mp4")
@@ -212,9 +223,29 @@ class IncidentExtractor:
         ]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode == 0:
+            clip_capture = cv2.VideoCapture(out_path)
+            try:
+                clip_fps = clip_capture.get(cv2.CAP_PROP_FPS)
+                clip_frames = clip_capture.get(cv2.CAP_PROP_FRAME_COUNT)
+                clip_duration = clip_frames / clip_fps if clip_fps > 0 and clip_frames > 0 else None
+            finally:
+                clip_capture.release()
+            if clip_duration is not None and clip_duration < self.minimum_duration_s:
+                try:
+                    os.remove(out_path)
+                except OSError as exc:
+                    print(f"[WARN] Could not remove sub-second clip {out_path}: {exc}")
+                print(
+                    f"[Extractor] Discarded sub-second clip {out_path} "
+                    f"({clip_duration:.2f}s < {self.minimum_duration_s:.2f}s)",
+                    flush=True,
+                )
+                return None
             print(f"[Extractor] Clip saved → {out_path}")
+            return out_path
         else:
             print(f"[WARN] FFmpeg clip export failed: {result.stderr[:200]}")
+            return None
 
 
 # ─── CLI ─────────────────────────────────────────────────────────────────────

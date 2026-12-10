@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import io
 import os
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -152,11 +151,6 @@ class PDFExporter:
         canvas.setFillColor(WHITE)
         canvas.drawString(1.5 * cm, ph - 1.5 * cm, "🚗  DASHCAM INCIDENT REPORT")
 
-        canvas.setFont("Helvetica", 9)
-        canvas.setFillColor(colors.HexColor("#aaaaaa"))
-        canvas.drawRightString(pw - 1.5 * cm, ph - 1.5 * cm,
-                               f"Generated: {datetime.now().strftime('%d %b %Y, %H:%M')}")
-
         # Footer
         canvas.setFillColor(LIGHT_GREY)
         canvas.rect(0, 0, pw, 1.2 * cm, fill=True, stroke=False)
@@ -248,7 +242,10 @@ class PDFExporter:
             ["Visibility", cond.get("visibility", "N/A")],
             ["VLM Model", incident_json.get("vlm_model", "N/A")],
             ["Inference Time", f"{incident_json.get('inference_time_s', '?')}s"],
-            ["Timestamp", incident_json.get("timestamp", "N/A")],
+            ["Incident Number", incident_json.get("incident_index", "N/A")],
+            ["Incident Start", f"{incident_json['start_sec']:.2f}s" if "start_sec" in incident_json else "N/A"],
+            ["Incident End", f"{incident_json['end_sec']:.2f}s" if "end_sec" in incident_json else "N/A"],
+            ["Incident Duration", f"{incident_json['duration_sec']:.2f}s" if "duration_sec" in incident_json else "N/A"],
         ]
 
         overview_table = Table(overview_data, colWidths=[5 * cm, pw - 8 * cm])

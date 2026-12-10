@@ -47,7 +47,7 @@ ollama = _get_ollama()
 REPORT_SYSTEM_PROMPT = """You are a professional automotive insurance claims adjuster.
 Your task is to write a formal, concise incident report based on a structured JSON analysis of a dashcam-recorded traffic incident.
 Write 150–200 words in a single paragraph. Use formal, factual language. Do not repeat the JSON, just write flowing prose.
-Include: date placeholder [DATE], vehicles involved, fault assessment, road/weather conditions, estimated damage severity, and recommended follow-up action."""
+Include vehicles involved, fault assessment, road/weather conditions, estimated damage severity, and recommended follow-up action. Do not include or invent a report date; omit dates unless one is explicitly present in the incident data."""
 
 
 def json_to_prompt(data: dict) -> str:

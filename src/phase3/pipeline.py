@@ -117,14 +117,9 @@ def run_pipeline(
         incident_json["keyframe_count"] = n_keyframes
         incident_json["vlm_model"] = vlm_model
         incident_json["inference_time_s"] = round(t1 - t0, 2)
-        incident_json["timestamp"] = ts
 
         # Prose report
         prose = reporter.generate(incident_json)
-        incident_json["prose_report"] = prose
-
-        # Replace [DATE] placeholder
-        prose = prose.replace("[DATE]", datetime.now().strftime("%d %B %Y"))
         incident_json["prose_report"] = prose
 
         # Save outputs
@@ -136,7 +131,6 @@ def run_pipeline(
         with open(txt_path, "w") as f:
             f.write(f"DASHCAM INCIDENT REPORT\n")
             f.write(f"{'='*60}\n")
-            f.write(f"Date        : {datetime.now().strftime('%d %B %Y, %H:%M')}\n")
             f.write(f"Video       : {video_path}\n")
             f.write(f"Incident    : {idx}\n")
             f.write(f"Severity    : {incident_json.get('severity', 'N/A').upper()}\n")
